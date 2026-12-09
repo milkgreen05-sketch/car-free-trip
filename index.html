@@ -230,7 +230,9 @@ const grade = r => r.total <= 40 ? "가볍게 다녀오기 좋아요" : r.total 
 
 function rows(){
   const all = FAC.map(calc).sort((a,b) => a.total - b.total);
-  all.forEach((r,i) => r.rank = i + 1);
+  all.sort((a,b) => a.closed - b.closed || a.total - b.total);   // 그날 쉬는 곳은 맨 뒤로
+  all.forEach(r => r.rank = "-");
+  all.filter(pass).forEach((r,i) => r.rank = i + 1);             // 조건에 맞는 곳만 1위부터
   return all;
 }
 function pass(r){
@@ -288,15 +290,19 @@ function drawMap(list){
   } else if (sel) {
     L.polyline([oL, [sel.f.y, sel.f.x]], { color:"#e8772e", weight:4, dashArray:"4 8" }).addTo(LAY);
   }
-  const seen = new Set();
-  [...list].sort((a,b) => (a.f.n === S.sel) - (b.f.n === S.sel) || b.rank - a.rank).forEach(r => {
-    const key = r.f.x + "," + r.f.y; if (seen.has(key) && r.f.n !== S.sel) return; seen.add(key);
-    const on = r.f.n === S.sel;
-    const m = L.marker([r.f.y, r.f.x], { icon:icon("lpin" + (on ? " on" : ""), r.rank, on ? 34 : 26, "background:" + color(r)), zIndexOffset:on ? 1000 : 0 }).addTo(LAY);
-    m.on("click", () => { S.sel = r.f.n; render(); });
-    m.bindTooltip(esc(r.f.n), { permanent:on, direction:"top", className:"tip", offset:[0,-16] });
+  // 같은 건물(좌표가 같은 시설)은 핀 하나에 순위를 함께 표시: 예) 1·2
+  const groups = new Map();
+  [...list].sort((a,b) => a.rank - b.rank).forEach(r => {
+    const key = r.f.x + "," + r.f.y; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(r);
   });
-  L.marker(oL, { icon:icon("lorg", "출", 30), zIndexOffset:2000 }).addTo(LAY)
+  [...groups.values()].sort((a,b) => b[0].rank - a[0].rank).forEach(g => {
+    const best = g[0], on = g.some(r => r.f.n === S.sel), lab = g.map(r => r.rank).join("·");
+    const w = on ? 34 : (g.length > 1 ? 34 : 26);
+    const m = L.marker([best.f.y, best.f.x], { icon:icon("lpin" + (on ? " on" : ""), lab, w, "background:" + color(best) + (g.length > 1 ? ";width:" + (w + 8) + "px;border-radius:14px" : "")), zIndexOffset:on ? 3000 : 2500 - best.rank * 10 }).addTo(LAY);
+    m.on("click", () => { S.sel = (on && g.length > 1) ? g[(g.findIndex(r => r.f.n === S.sel) + 1) % g.length].f.n : best.f.n; render(); });
+    m.bindTooltip(g.map(r => esc(r.f.n)).join(" · "), { permanent:on, direction:"top", className:"tip", offset:[0,-16] });
+  });
+  L.marker(oL, { icon:icon("lorg", "출", 30), zIndexOffset:0 }).addTo(LAY)
     .bindTooltip(esc(o.name), { permanent:true, direction:"bottom", className:"tip", offset:[0,14] });
   const key = S.org + "|" + S.view + "|" + S.sel;
   if (key !== FITKEY) {
@@ -320,7 +326,7 @@ function detail(r){
   d.innerHTML = `
     <span class="pill" style="background:${color(r)}">${r.closed ? "이날 휴관" : esc(grade(r))}</span>
     <h2>${esc(f.n)}</h2>
-    <p class="meta">${esc(f.g)} · ${esc(f.t)} · ${esc(f.k)} · ${esc(org().id)} 출발 ${esc(DAYS[S.day])}요일 ${r.rank}위 / ${FAC.length}곳</p>
+    <p class="meta">${esc(f.g)} · ${esc(f.t)} · ${esc(f.k)} · ${esc(org().id)} 출발 ${esc(DAYS[S.day])}요일 ${r.rank === "-" ? "조건 밖" : r.rank + "위 / " + LAST.length + "곳"}</p>
     <div class="big"><b>${tt}</b><span>체감 소요시간<br>실제 ${r.tot}분 걸려요</span></div>
     <div class="stack3" aria-hidden="true">${seg3.map(s => s[1] ? `<div style="width:${s[1]/T*100}%;background:${s[2]}"></div>` : "").join("")}</div>
     <div class="keys">${seg3.map(s => `<span><i style="background:${s[2]}"></i>${s[0]} ${Math.round(s[1]*10)/10}분</span>`).join("")}</div>
